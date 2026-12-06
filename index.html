@@ -38,6 +38,30 @@
         .stat-item {
             padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 16px; border: 1px solid var(--glass-border);
         }
+
+        /* Oyun seçimi — iki eşit kart; dar ekranda alt alta */
+        .game-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+        .game-card {
+            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+            min-height: 170px; padding: 1.2rem 0.8rem; border-radius: 22px; border: 0; cursor: pointer;
+            font-family: inherit; color: #fff; text-decoration: none; text-align: center;
+            transition: transform .12s, box-shadow .12s;
+            touch-action: manipulation;
+        }
+        .game-card:hover { transform: translateY(-3px); }
+        .game-card:active { transform: translateY(2px); }
+        .game-card:focus-visible { outline: 3px solid #facc15; outline-offset: 3px; }
+        .game-card-quiz  { background: linear-gradient(160deg, #6366f1, #a855f7); box-shadow: 0 6px 0 #5b21b6; }
+        .game-card-ritim { background: linear-gradient(160deg, #0284c7, #eab308); box-shadow: 0 6px 0 #a16207; }
+        .game-card-ico  { font-size: 3rem; line-height: 1; }
+        .game-card-name { font-size: 1.25rem; font-weight: 700; }
+        .game-card-sub  { font-size: 0.95rem; opacity: .9; }
+        #start-score-val { font-weight: 800; }
+        @media (max-width: 480px) {
+            .game-picker { grid-template-columns: 1fr; }
+            .game-card { min-height: 120px; }
+            .summary-card { padding: 2rem 1.2rem; }
+        }
     </style>
 </head>
 <body>
@@ -49,15 +73,21 @@
         <div class="summary-card">
             <h2 style="color:var(--text-secondary); text-transform:uppercase; letter-spacing:3px; font-size:0.9rem; margin-bottom:1rem;">Hoş Geldiniz</h2>
             <h1 id="welcome-name" class="hero-title">--</h1>
-            <p style="color:var(--text-secondary); margin-bottom: 2rem; line-height:1.6;">Bilgi dolu bir maceraya hazır mısın? En yeni sorular seni bekliyor.</p>
-            
-            <div style="background:rgba(99, 102, 241, 0.05); padding:1.5rem; border-radius:20px; margin-bottom:2.5rem;">
-                <div style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:5px;">MEVCUT PUANIN</div>
-                <div id="start-score-val" style="font-size:2.5rem; font-weight:800; color:var(--primary);">0</div>
-            </div>
+            <p style="color:var(--text-secondary); margin-bottom: 2rem; line-height:1.6;">Hangi oyunu oynamak istersin?</p>
 
-            <button id="start-game-btn" class="primary-btn" style="padding:1.4rem; font-size:1.2rem; border-radius:18px;">Hadi Başlayalım!</button>
-            <a href="ritim/" class="primary-btn" style="display:block; margin-top:1rem; padding:1.4rem; font-size:1.2rem; border-radius:18px; text-decoration:none; background:linear-gradient(90deg,#0284c7,#eab308);">🏎️ Ritim Yarışı</a>
+            <!-- Oyun seçimi: iki eşit kart. id'ler game.js'e bağlı (start-game-btn, start-score-val) — değiştirme. -->
+            <div class="game-picker">
+                <button id="start-game-btn" type="button" class="game-card game-card-quiz">
+                    <span class="game-card-ico">🧠</span>
+                    <span class="game-card-name">Bilgi Yarışması</span>
+                    <span class="game-card-sub">⭐ Puanın: <span id="start-score-val">0</span></span>
+                </button>
+                <a href="ritim/" class="game-card game-card-ritim">
+                    <span class="game-card-ico">🏎️</span>
+                    <span class="game-card-name">Ritim Yarışı</span>
+                    <span class="game-card-sub">Ritimle say, yarış!</span>
+                </a>
+            </div>
         </div>
     </div>
 
