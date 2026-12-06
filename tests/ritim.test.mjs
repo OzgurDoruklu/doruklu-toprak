@@ -9,6 +9,7 @@ import { questionAt, hintFor, ablative } from '../js/ritim/questions.js';
 import { createRace, answer, tick, timeLeftMs, summarize, ghostPosition, beatsGhost, trackPosition } from '../js/ritim/race.js';
 import { questsForDay, dayNumberFor, emptyProgress, applyRace, QUEST_ORDER } from '../js/ritim/quests.js';
 import { parseLaunch, encodeChallenge, decodeChallenge, buildChallengeUrl, buildRoomUrl, sanitizeName, plausibleRun } from '../js/ritim/link.js';
+import { roomToInvite, leaderboardRows, errorCode, errorText } from '../js/ritim/room.js';
 
 const cfg = (o = {}) => ({ step: 3, direction: 'asc', ...o });
 const wrongOf = (q) => q.options.find(o => o !== q.answer);
@@ -381,6 +382,76 @@ test('Gerçek saat: kesirli performance.now() ile oynanan yarış link üretebil
     assert.equal(plausibleRun(s.timestamps, s.score), null);
     assert.doesNotThrow(() => encodeChallenge({ creatorName: 'Toprak', creatorVehicle: 'ufo', step: 5,
         direction: 'asc', seed: 77, targetScore: s.score, timestamps: s.timestamps }));
+});
+
+test('Zor mod: "60\'a kadar" bayrağı özetten linke, linkten geri taşınır', () => {
+    // Bayrak soruları değiştirir; taşınmazsa arkadaş aynı seed'le FARKLI sorular görür.
+    const a = questionAt(42, 5, { step: 3, direction: 'asc', hard: true });
+    const b = questionAt(42, 5, { step: 3, direction: 'asc', hard: false });
+    assert.ok(Array.from({ length: 20 }, (_, i) => questionAt(42, i, { step: 3, direction: 'asc', hard: true }))
+        .some(q => q.terms.some(t => t > 30)), 'zor mod 30 üstüne çıkmalı');
+    assert.ok(a && b);
+
+    const { state } = play(createRace({ mode: 'race', seed: 42, step: 3, direction: 'asc', hard: true, startMs: 0 }), 20);
+    const s = summarize(state);
+    assert.equal(s.hard, true);
+    const c = { creatorName: 'Toprak', creatorVehicle: 'ufo', step: 3, direction: 'asc', seed: 42,
+                hard: s.hard, targetScore: s.score, timestamps: s.timestamps };
+    assert.equal(decodeChallenge(encodeChallenge(c)).value.hard, true);
+    assert.equal(decodeChallenge(encodeChallenge({ ...c, hard: false })).value.hard, false);
+    // Yalnız 3'erde anlamlı: başka adımda bayrak düşer
+    assert.equal(decodeChallenge(encodeChallenge({ ...c, step: 5, hard: true })).value.hard, false);
+});
+
+// ── Odalar ────────────────────────────────────────────────────────────
+
+const roomFixture = () => {
+    const { state } = play(createRace({ mode: 'race', seed: 9, step: 2, direction: 'asc', startMs: 0 }), 20, 1500);
+    return {
+        found: true, code: 'k7Qm2Zp9xL4vB8nR1tY6wA', creatorName: 'Toprak', creatorVehicle: 'ufo',
+        step: 2, direction: 'asc', seed: 9, hard: false, creatorTimestamps: state.timestamps,
+        creatorScore: state.score, full: false,
+        results: [
+            { nickId: '0-3', userName: null, score: 100, correct: 12, finishMs: null },
+            { nickId: '2-1', userName: null, score: 400, correct: 20, finishMs: 25_000 },
+            { nickId: null, userName: 'Ayşe', score: 380, correct: 20, finishMs: 33_000 },
+            { nickId: '9-9', userName: null, score: 1, correct: 1, finishMs: null },          // bozuk takma ad → atlanır
+            { nickId: null, userName: String.fromCharCode(0x202E), score: 1, correct: 1, finishMs: null },        // boş ad → atlanır
+        ],
+    };
+};
+
+test('Oda: sunucu cevabı davete dönüşür, bozuksa null', () => {
+    const inv = roomToInvite(roomFixture());
+    assert.equal(inv.roomCode, 'k7Qm2Zp9xL4vB8nR1tY6wA');
+    assert.equal(inv.creatorVehicle, 'ufo');
+    assert.equal(inv.finishTimeSec, 30);
+    assert.equal(roomToInvite({ found: false }), null);
+    assert.equal(roomToInvite(null), null);
+    assert.equal(roomToInvite({ ...roomFixture(), code: 'kisa' }), null);
+    assert.equal(roomToInvite({ ...roomFixture(), step: 7 }), null);
+    assert.equal(roomToInvite({ ...roomFixture(), creatorTimestamps: [1, 2, 3] }), null);
+});
+
+test('Oda: sıralama — bitirenler süreye göre, sonra en çok adım; bozuk satırlar atlanır', () => {
+    const room = roomFixture();
+    const rows = leaderboardRows(room, roomToInvite(room));
+    assert.deepEqual(rows.map(r => [r.rank, r.label, r.finishMs, r.correct]), [
+        [1, 'Neşeli Panda', 25_000, 20],
+        [2, 'Toprak', 30_000, 20],
+        [3, 'Ayşe', 33_000, 20],
+        [4, 'Hızlı Kartal', null, 12],
+    ]);
+    assert.equal(rows[1].owner, true);
+    assert.equal(rows[0].emoji, '🐼');
+});
+
+test('Oda: sunucu hata kodları çocuk diline çevrilir', () => {
+    assert.equal(errorCode(new Error('ritim:oda_dolu')), 'oda_dolu');
+    assert.equal(errorCode(new Error('Failed to fetch')), 'ag');
+    assert.equal(errorCode(null), 'ag');
+    assert.match(errorText(new Error('ritim:oda_yok')), /bulunamadı/);
+    assert.match(errorText(new Error('ritim:bilinmeyen')), /ters gitti/);
 });
 
 test('Takma ad: yalnızca liste kimlikleri', () => {

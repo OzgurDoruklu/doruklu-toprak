@@ -101,4 +101,45 @@ export function createLocalStore(storageKey) {
     };
 }
 
+/**
+ * Faz 3 — giriş yapmış oyuncu için sunucu deposu. Aynı arayüz; yıldızın sahibi sunucu.
+ * recordRace'in döndürdüğü yıldız SUNUCUNUN hesabıdır (istemcinin özetindeki değil).
+ * @param sb Supabase istemcisi (cdn supabase-config.js)
+ */
+export function createServerStore(sb) {
+    const call = async (fn, args) => {
+        const { data, error } = await sb.rpc(fn, args);
+        if (error) throw new Error(error.message || 'rpc');
+        return data;
+    };
+    return {
+        kind: 'server',
+
+        getProfile: () => call('toprak_ritim_get_profile'),
+
+        /** @param ghost {source:'best'|'room'|'link', roomCode?, timestamps?} | null */
+        async recordRace(s, ghost = null) {
+            const p = {
+                mode: s.mode, step: s.step, direction: s.direction, seed: s.seed,
+                score: s.score, correct: s.correct, elapsedMs: Math.round(s.elapsedMs),
+                timestamps: s.timestamps, ascCorrect: s.ascCorrect, descBestStreak: s.descBestStreak,
+                ghostSource: ghost?.source || null,
+                roomCode: ghost?.source === 'room' ? ghost.roomCode : null,
+                ghostTimestamps: ghost?.source === 'link' ? ghost.timestamps : null,
+            };
+            const r = await call('toprak_ritim_finish_race', { p });
+            return { profile: r.profile, starsAdded: r.starsAdded, stars: r.stars, beatGhost: r.beatGhost,
+                     newBest: r.newBest, questsCompleted: r.questsCompleted || [] };
+        },
+
+        claimQuest: (id) => call('toprak_ritim_claim_quest', { p_id: id }),
+        unlockVehicle: (id) => call('toprak_ritim_unlock_vehicle', { p_id: id }),
+        selectVehicle: (id) => call('toprak_ritim_select_vehicle', { p_id: id }),
+
+        bestFor(profile, step, direction) {
+            return profile.personalBests?.[bestKey(step, direction)] || null;
+        },
+    };
+}
+
 export { VEHICLES };

@@ -157,7 +157,7 @@ export function beatsGhost(state, ghostTimestamps) {
  * (finish_race RPC) aynı formülle, makullük sınırlarıyla yeniden hesaplar.
  */
 export function summarize(state, ghostTimestamps = null) {
-    const { mode, step, direction, seed } = state.config;
+    const { mode, step, direction, seed, hard } = state.config;
     const avgMultiplier = state.correct ? state.multSum / state.correct : 0;
     const beatGhost = ghostTimestamps ? beatsGhost(state, ghostTimestamps) : false;
     const stars = {
@@ -168,7 +168,7 @@ export function summarize(state, ghostTimestamps = null) {
     stars.total = stars.base + stars.combo + stars.ghost;
 
     return {
-        mode, step, direction, seed,
+        mode, step, direction, seed, hard: !!hard,
         finished: state.finishReason === 'finish',
         finishReason: state.finishReason,
         finishMs: state.finishReason === 'finish' ? state.timestamps[TRACK_LENGTH - 1] : null,

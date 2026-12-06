@@ -58,6 +58,11 @@
                 <p id="inv-time" class="lead"></p>
                 <p class="muted">Sen: <strong id="inv-me"></strong> <button id="btn-inv-nick" class="link-btn" type="button">değiştir</button></p>
                 <button id="btn-inv-start" class="btn btn-primary btn-xl" type="button">🚦 Yarışa başla</button>
+                <div id="inv-board-wrap" class="board-wrap" hidden>
+                    <h2 class="h2">🏆 Sıralama</h2>
+                    <ol id="inv-board" class="board"></ol>
+                </div>
+                <button id="btn-inv-share" class="btn btn-ghost" type="button" hidden>🔗 Odayı paylaş</button>
                 <button id="btn-inv-menu" class="link-btn" type="button">Menüye geç</button>
             </div>
         </section>
@@ -68,6 +73,7 @@
                 <div class="me"><span id="menu-car" class="car-emoji"></span><span id="menu-name"></span></div>
                 <div class="stars-pill">⭐ <span id="menu-stars">0</span></div>
                 <button id="btn-garage" class="btn btn-small" type="button">🚗 Garaj</button>
+                <button id="btn-rooms" class="btn btn-small" type="button" hidden>🏆 Yarışlarım</button>
             </div>
 
             <div class="label">Oyun</div>
@@ -105,6 +111,16 @@
                 <div class="stars-pill">⭐ <span id="garage-stars">0</span></div>
             </div>
             <div id="garage-grid" class="garage"></div>
+        </section>
+
+        <!-- Açtığım odalar -->
+        <section id="scr-rooms" class="scr" hidden>
+            <div class="topbar">
+                <button id="btn-rooms-back" class="btn btn-small" type="button">← Geri</button>
+                <h2 class="h2 grow">🏆 Yarışlarım</h2>
+            </div>
+            <p class="muted">Bir yarışı bitirip "Arkadaşına meydan oku"ya basınca yarış odası açılır. Oda 14 gün açık kalır.</p>
+            <ul id="rooms-list" class="rooms-list"></ul>
         </section>
 
         <!-- Oyun -->
@@ -150,6 +166,10 @@
                 <div class="earned">+<span id="res-stars">0</span> ⭐</div>
                 <p id="res-breakdown" class="muted small"></p>
                 <ul id="res-quests" class="res-quests"></ul>
+                <div id="res-board-wrap" class="board-wrap" hidden>
+                    <h2 class="h2">🏆 Odadaki sıralama</h2>
+                    <ol id="res-board" class="board"></ol>
+                </div>
                 <button id="btn-share" class="btn btn-accent btn-xl" type="button" hidden>📨 Arkadaşına meydan oku</button>
                 <div id="share-box" class="share-box" hidden>
                     <p class="small">Bu linki kopyalayıp arkadaşına gönder:</p>

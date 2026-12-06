@@ -7,9 +7,10 @@ import { STEPS, VEHICLES, vehicleById, NICK_ADJ, NICK_ANIMAL, nicknameFromId, TR
 import { createRace, answer, tick, timeLeftMs, summarize, ghostPosition, trackPosition, currentMultiplier } from './race.js';
 import { hintFor } from './questions.js';
 import { QUEST_TYPES } from './quests.js';
-import { parseLaunch, decodeChallenge, buildChallengeUrl, CHALLENGE_PARAM, ROOM_PARAM } from './link.js';
+import { parseLaunch, decodeChallenge, buildChallengeUrl, buildRoomUrl, isRoomCode, CHALLENGE_PARAM, ROOM_PARAM } from './link.js';
 import { newSeed } from './rng.js';
-import { createLocalStore } from './store.js';
+import { createLocalStore, createServerStore } from './store.js';
+import { roomToInvite, leaderboardRows, getRoom, submitRoom, createRoom, myRooms, errorCode, errorText } from './room.js';
 import { sfx, unlock, isMuted, setMuted } from './sound.js';
 
 // ── Yardımcılar ───────────────────────────────────────────────────────
@@ -67,7 +68,10 @@ const S = {
     store: null,
     profile: null,
     cfg: { mode: 'race', step: 2, direction: 'asc', hard: false, ...pickPrefs() },
-    invite: null,       // çözülmüş ?challenge= nesnesi
+    invite: null,       // çözülmüş davet: ?challenge= nesnesi ya da oda (roomCode alanı dolu)
+    roomCode: null,     // ?yaris= ile gelen, henüz yüklenmemiş oda
+    room: null,         // sunucudan gelen son oda cevabı (liderlik dahil)
+    lastRoomRow: null,  // bu oyuncunun son gönderdiği sonuç (sıralamada vurgulamak için)
     run: null,          // aktif yarışın kurulumu (ghost dahil)
     race: null,         // race.js durumu
     raf: 0,
@@ -89,6 +93,15 @@ function pickPrefs() {
 // ── Açılış ────────────────────────────────────────────────────────────
 
 const INVITE_KEY = 'ritim_pending_invite';
+const ROOM_KEY = 'ritim_pending_room';
+
+// Supabase istemcisi: CDN'deki tek örnek (auth.js de aynısını kullanır → oturum ortak).
+// Misafir de oda okuyup yazmak için anon anahtarla buradan çağırır.
+let _sb = null;
+async function getSupabase() {
+    if (!_sb) _sb = (await import('https://cdn.doruklu.com/supabase-config.js')).supabase;
+    return _sb;
+}
 const launch = parseLaunch(location.search);
 // SSO dönüşü: hub token'ı fragment'le teslim eder. Bu sırada URL'ye DOKUNMA (bkz. auth tuzakları #2).
 const ssoArrival = /(sso_token|access_token)=/.test(location.hash) || new URLSearchParams(location.search).has('sso_token');
@@ -117,23 +130,26 @@ async function boot() {
         // SSO yönlendirmesi query'yi atıyor (CDN auth.js) — giriş turu sırasında daveti sekmede sakla.
         try { sessionStorage.setItem(INVITE_KEY, new URLSearchParams(location.search).get(CHALLENGE_PARAM)); } catch { /* yok say */ }
     } else if (launch.kind === 'room') {
-        toast('Yarış odaları çok yakında açılıyor! 🏗️');
+        S.roomCode = launch.code;
+        try { sessionStorage.setItem(ROOM_KEY, launch.code); } catch { /* yok say */ }
     } else if (launch.kind === 'invalid') {
         toast('Bu davet linki bozuk görünüyor. Ana menüye geçtik.');
     }
     if (!ssoArrival && launch.kind !== 'none') cleanInviteParams();
 
-    if (!S.invite) {
-        // Giriş turundan dönerken saklanan davet
+    if (!S.invite && !S.roomCode) {
+        // Giriş turundan dönerken saklanan davet / oda
         try {
+            const code = sessionStorage.getItem(ROOM_KEY);
+            if (isRoomCode(code)) S.roomCode = code;
             const raw = sessionStorage.getItem(INVITE_KEY);
-            const r = raw ? decodeChallenge(raw) : null;
+            const r = raw && !S.roomCode ? decodeChallenge(raw) : null;
             if (r?.ok) S.invite = r.value;
         } catch { /* yok say */ }
     }
 
     if (ssoArrival || hasSessionHint()) return startAsUser();
-    if (S.invite) return startAsGuest();
+    if (S.invite || S.roomCode) return startAsGuest();
     show('scr-landing');
 }
 
@@ -155,8 +171,10 @@ async function startAsUser() {
     await auth.initSubdomainAuth('toprak_game', (user, profile) => {
         gui.ui.renderGlobalHeader('Ritim Yarışı');
         S.who = { kind: 'user', name: firstName(profile?.display_name) || firstName(user?.email?.split('@')[0]) || 'Yarışçı' };
-        S.store = createLocalStore(`ritim_user_${user.id}_v1`);
-        afterIdentity();
+        getSupabase().then(sb => {
+            S.store = createServerStore(sb);
+            afterIdentity();
+        });
     });
 }
 
@@ -170,9 +188,85 @@ function startAsGuest() {
 }
 
 async function afterIdentity() {
-    S.profile = await S.store.getProfile();
+    try {
+        S.profile = await S.store.getProfile();
+    } catch (err) {
+        // Sunucu uyuyor / ağ yok: oyun yine açılsın, ilerleme bu cihazda tutulsun (fail open).
+        console.error('[Ritim] Profil alınamadı:', err);
+        if (S.store.kind !== 'server') throw err;
+        S.store = createLocalStore('ritim_offline_v1');
+        S.profile = await S.store.getProfile();
+        toast('Sunucuya ulaşılamadı. Bu sefer yıldızların bu cihazda tutulacak.');
+    }
+    $('#btn-rooms').hidden = S.store.kind !== 'server';
+    if (S.roomCode) return openRoom(S.roomCode);
     if (S.invite) return openInvite();
     openMenu();
+}
+
+// ── Yarış odası ───────────────────────────────────────────────────────
+
+async function openRoom(code) {
+    show('scr-boot');
+    let room;
+    try {
+        room = await getRoom(await getSupabase(), code);
+    } catch (err) {
+        console.error('[Ritim] Oda alınamadı:', err);
+        room = null;
+        toast(errorText(err));
+    }
+    const invite = roomToInvite(room);
+    if (!invite) {
+        if (room) toast(errorText(new Error('ritim:oda_yok')));
+        dropInvite();
+        return openMenu();
+    }
+    S.room = room;
+    S.invite = invite;
+    S.roomCode = null;
+    S.lastRoomRow = null;
+    openInvite();
+}
+
+function renderBoard(listEl, wrapEl) {
+    const rows = S.room && S.invite?.roomCode ? leaderboardRows(S.room, S.invite) : [];
+    wrapEl.hidden = rows.length === 0;
+    const medal = (n) => (n === 1 ? '🥇' : n === 2 ? '🥈' : n === 3 ? '🥉' : String(n));
+    listEl.replaceChildren(...rows.slice(0, 15).map(r => {
+        const mine = S.lastRoomRow && !r.owner && r.label === S.lastRoomRow.label &&
+                     r.correct === S.lastRoomRow.correct && r.finishMs === S.lastRoomRow.finishMs;
+        return h('li', { class: mine ? 'me' : null },
+            h('span', { class: 'b-rank' }, medal(r.rank)),
+            h('span', { class: 'b-name' }, `${r.emoji} ${r.label}`),
+            h('span', { class: 'b-val' }, r.finishMs != null ? `${sec(r.finishMs)} sn` : `${r.correct}/${TRACK_LENGTH} adım`));
+    }));
+}
+
+async function openMyRooms() {
+    show('scr-rooms');
+    const list = $('#rooms-list');
+    list.replaceChildren(h('li', { class: 'muted' }, 'Yükleniyor…'));
+    let rooms = [];
+    try {
+        rooms = await myRooms(await getSupabase());
+    } catch (err) {
+        console.error('[Ritim] Odalar alınamadı:', err);
+        list.replaceChildren(h('li', { class: 'muted' }, errorText(err)));
+        return;
+    }
+    if (!Array.isArray(rooms) || rooms.length === 0) {
+        list.replaceChildren(h('li', { class: 'muted' }, 'Henüz yarış odan yok. Bir yarış bitir ve arkadaşına meydan oku! 🏁'));
+        return;
+    }
+    list.replaceChildren(...rooms.filter(r => isRoomCode(r.code) && STEP_LABEL[r.step] && DIR_LABEL[r.direction]).map(r => {
+        const days = Math.max(0, Math.ceil((Date.parse(r.expiresAt) - Date.now()) / 86_400_000));
+        const meta = r.expired ? 'süresi doldu' : `${days} gün kaldı`;
+        return h('li', { class: r.expired ? 'expired' : null },
+            h('button', { type: 'button', onclick: () => (r.expired ? toast('Bu odanın süresi doldu.') : openRoom(r.code)) },
+                h('span', { class: 'r-main' }, `${STEP_LABEL[r.step]} ${DIR_LABEL[r.direction]}`),
+                h('span', { class: 'r-meta' }, `👥 ${Number(r.resultCount) || 0} · ${meta}`)));
+    }));
 }
 
 // ── Takma ad ──────────────────────────────────────────────────────────
@@ -204,7 +298,9 @@ function openInvite() {
     const c = S.invite;
     setCar($('#inv-car'), c.creatorVehicle);
     $('#inv-title').textContent = `${c.creatorName} sana meydan okudu!`;
-    $('#inv-detail').textContent = `${STEP_LABEL[c.step]} ${DIR_LABEL[c.direction]} sayma yarışı`;
+    $('#inv-detail').textContent = `${STEP_LABEL[c.step]} ${DIR_LABEL[c.direction]} sayma yarışı${c.hard ? " · 🔥 60'a kadar" : ''}`;
+    renderBoard($('#inv-board'), $('#inv-board-wrap'));
+    $('#btn-inv-share').hidden = !c.roomCode;
     $('#inv-time').textContent = c.finishTimeSec
         ? `${c.creatorName} bitiş çizgisine ${c.finishTimeSec} saniyede vardı. Sen daha hızlı olabilir misin?`
         : `${c.creatorName} ${c.timestamps.length} adım gidebildi. Onu geçebilir misin?`;
@@ -216,7 +312,20 @@ function openInvite() {
 
 function dropInvite() {
     S.invite = null;
-    try { sessionStorage.removeItem(INVITE_KEY); } catch { /* yok say */ }
+    S.roomCode = null;
+    S.room = null;
+    S.lastRoomRow = null;
+    try { sessionStorage.removeItem(INVITE_KEY); sessionStorage.removeItem(ROOM_KEY); } catch { /* yok say */ }
+}
+
+/** Davetten yarış: oda ise sunucu hayaleti tanır ('room'), link ise damgalar gönderilir ('link'). */
+function startInviteRace() {
+    const c = S.invite;
+    startRace({
+        mode: 'race', step: c.step, direction: c.direction, seed: c.seed, hard: c.hard,
+        ghost: { timestamps: c.timestamps, vehicle: c.creatorVehicle, name: c.creatorName,
+                 source: c.roomCode ? 'room' : 'link', roomCode: c.roomCode || null },
+    });
 }
 
 // ── Menü ──────────────────────────────────────────────────────────────
@@ -475,17 +584,36 @@ function endPractice() {
 
 async function endRace() {
     clearTimers();
-    const sum = summarize(S.race, S.run.ghost?.timestamps || null);
+    const run = S.run;
+    const sum = summarize(S.race, run.ghost?.timestamps || null);
     S.lastSummary = sum;
+    S.lastShareUrl = null;
     let rec = null;
     try {
-        rec = await S.store.recordRace(sum);
+        rec = await S.store.recordRace(sum, run.ghost);
         S.profile = rec.profile;
     } catch (err) {
         console.error('[Ritim] Sonuç kaydedilemedi:', err);
+        toast(errorCode(err) === 'ag' ? 'Yıldızlar kaydedilemedi — sunucuya ulaşılamadı.' : errorText(err));
     }
-    if (sum.finished || sum.beatGhost) sfx.fanfare();
-    if (sum.beatGhost || rec?.newBest) burst();
+
+    // Oda yarışı: sonuç odaya da yazılır (misafir takma adıyla, giriş yapmış kendi ilk adıyla).
+    const roomCode = run.ghost?.source === 'room' ? run.ghost.roomCode : null;
+    if (roomCode && sum.timestamps.length > 0) {
+        try {
+            const nickId = S.who.kind === 'guest' ? S.who.nick.id : null;
+            S.room = await submitRoom(await getSupabase(), roomCode, nickId, sum.timestamps, sum.score);
+            S.lastRoomRow = { label: S.who.name, correct: sum.timestamps.length, finishMs: sum.finishMs };
+        } catch (err) {
+            console.error('[Ritim] Oda sonucu yazılamadı:', err);
+            toast(errorText(err));
+        }
+    }
+
+    // Sunucu deposunda hayalet ve yıldızın son sözü sunucunun.
+    const beat = rec?.beatGhost ?? sum.beatGhost;
+    if (sum.finished || beat) sfx.fanfare();
+    if (beat || rec?.newBest) burst();
     renderResult(sum, rec);
     // Bitiş çizgisinde arabanın son adımı görünsün diye kısa bir an bekle
     setTimeout(() => show('scr-result'), sum.finished ? 600 : 0);
@@ -506,42 +634,74 @@ function renderResult(sum, rec) {
     $('#res-time').textContent = `${sec(sum.finishMs ?? sum.elapsedMs)} sn`;
 
     const g = S.run.ghost;
+    const beat = rec?.beatGhost ?? sum.beatGhost;
+    const stars = rec?.stars ?? sum.stars;
     const gl = $('#res-ghost');
     gl.hidden = !g;
-    if (g) gl.textContent = sum.beatGhost
+    if (g) gl.textContent = beat
         ? `🎉 ${g.name} hayaletini geçtin! +${STARS.beatGhost} ⭐`
         : `👻 ${g.name} bu sefer önde. Bir daha dene!`;
     $('#res-best').hidden = !rec?.newBest;
 
-    $('#res-stars').textContent = sum.stars.total;
-    const parts = [`${sum.correct} doğru × ${STARS.perCorrect} = ${sum.stars.base}`];
-    if (sum.stars.combo) parts.push(`kombo +${sum.stars.combo}`);
-    if (sum.stars.ghost) parts.push(`hayalet +${sum.stars.ghost}`);
+    $('#res-stars').textContent = stars.total;
+    const parts = [`${sum.correct} doğru × ${STARS.perCorrect} = ${stars.base}`];
+    if (stars.combo) parts.push(`kombo +${stars.combo}`);
+    if (stars.ghost) parts.push(`hayalet +${stars.ghost}`);
+    if (stars.capped) parts.push('bugünkü yıldız sınırına ulaştın');
     $('#res-breakdown').textContent = parts.join(' · ');
 
-    $('#res-quests').replaceChildren(...(rec?.questsCompleted || []).map(id =>
+    $('#res-quests').replaceChildren(...(rec?.questsCompleted || []).filter(id => QUEST_TYPES[id]).map(id =>
         h('li', {}, `✅ Görev tamam: ${QUEST_TYPES[id].text} — menüden ödülünü al!`)));
 
-    const canShare = sum.mode === 'race' && sum.timestamps.length > 0;
+    renderBoard($('#res-board'), $('#res-board-wrap'));
+
+    // Paylaşım: oda içindeysen odayı, giriş yapmışsan yeni oda, aksi hâlde linkte taşınan yarış.
     const share = $('#btn-share');
-    share.hidden = !canShare;
-    share.textContent = S.run.ghost && S.invite ? '📨 Cevabını gönder' : '📨 Arkadaşına meydan oku';
+    const inRoom = !!S.invite?.roomCode;
+    share.hidden = !inRoom && !(sum.mode === 'race' && sum.timestamps.length > 0);
+    share.textContent = inRoom ? '🔗 Odayı başka arkadaşlarla paylaş'
+        : S.invite ? '📨 Cevabını gönder' : '📨 Arkadaşına meydan oku';
     $('#share-box').hidden = true;
 }
 
-async function shareChallenge() {
+async function shareResult() {
     const s = S.lastSummary;
-    let url;
-    try {
-        url = buildChallengeUrl(location.origin + location.pathname, {
-            creatorName: S.who.name, creatorVehicle: S.profile.selectedVehicle, step: s.step,
-            direction: s.direction, seed: s.seed, targetScore: s.score, timestamps: s.timestamps,
-        });
-    } catch (err) {
-        console.error('[Ritim] Link üretilemedi:', err);
-        return toast('Bu yarıştan link üretilemedi.');
+    const base = location.origin + location.pathname;
+    let url = S.lastShareUrl;
+    if (!url) {
+        const btn = $('#btn-share');
+        btn.disabled = true;
+        try {
+            if (S.invite?.roomCode) {
+                url = buildRoomUrl(base, S.invite.roomCode);
+            } else if (S.store.kind === 'server' && !S.invite) {
+                const r = await createRoom(await getSupabase(), s);
+                url = buildRoomUrl(base, r.code);
+            } else {
+                url = buildChallengeUrl(base, {
+                    creatorName: S.who.name, creatorVehicle: S.profile.selectedVehicle, step: s.step,
+                    direction: s.direction, seed: s.seed, hard: s.hard, targetScore: s.score, timestamps: s.timestamps,
+                });
+            }
+            S.lastShareUrl = url;   // ikinci tıkta ikinci oda açılmasın
+        } catch (err) {
+            console.error('[Ritim] Link üretilemedi:', err);
+            return toast(errorCode(err) === 'ag' ? 'Link üretilemedi. İnternet bağlantını kontrol edip tekrar dene.' : errorText(err));
+        } finally {
+            btn.disabled = false;
+        }
     }
-    const text = `${S.who.name} sana ${STEP_LABEL[s.step]} sayma yarışında meydan okuyor! 🏁`;
+    await shareUrl(url, `${S.who.name} sana ${STEP_LABEL[s.step]} sayma yarışında meydan okuyor! 🏁`);
+}
+
+async function shareRoom() {
+    const c = S.invite;
+    if (!c?.roomCode) return;
+    await shareUrl(buildRoomUrl(location.origin + location.pathname, c.roomCode),
+        `${c.creatorName} seni ${STEP_LABEL[c.step]} sayma yarışına çağırıyor! 🏁`);
+}
+
+async function shareUrl(url, text) {
     if (navigator.share) {
         try { await navigator.share({ title: 'Ritim Yarışı', text, url }); return; }
         catch (err) { if (err?.name === 'AbortError') return; }
@@ -561,8 +721,8 @@ async function shareChallenge() {
 
 function again() {
     const r = S.run;
-    // Davet yarışı: aynı sorular, aynı hayalet. Diğerleri: yeni sorular.
-    if (S.invite && r.ghost) return startRace({ ...r });
+    // Davet/oda yarışı: aynı sorular, aynı hayalet. Diğerleri: yeni sorular.
+    if (S.invite && r.ghost) return startInviteRace();
     startFromMenu();
 }
 
@@ -571,7 +731,7 @@ function startFromMenu() {
     let ghost = null;
     if (mode === 'race') {
         const best = S.store.bestFor(S.profile, step, direction);
-        if (best) ghost = { timestamps: best.timestamps, vehicle: S.profile.selectedVehicle, name: 'Rekorun' };
+        if (best) ghost = { timestamps: best.timestamps, vehicle: S.profile.selectedVehicle, name: 'Rekorun', source: 'best' };
     }
     startRace({ mode, step, direction, hard: step === 3 && hard, ghost });
 }
@@ -623,11 +783,10 @@ function wireStatic() {
     $('#btn-login').onclick = () => startAsUser();
     $('#btn-guest').onclick = () => startAsGuest();
 
-    $('#btn-inv-start').onclick = () => {
-        const c = S.invite;
-        startRace({ mode: 'race', step: c.step, direction: c.direction, seed: c.seed,
-                    ghost: { timestamps: c.timestamps, vehicle: c.creatorVehicle, name: c.creatorName } });
-    };
+    $('#btn-inv-start').onclick = () => startInviteRace();
+    $('#btn-inv-share').onclick = () => shareRoom();
+    $('#btn-rooms').onclick = () => openMyRooms();
+    $('#btn-rooms-back').onclick = () => openMenu();
     $('#btn-inv-menu').onclick = () => { dropInvite(); openMenu(); };
     $('#btn-inv-nick').onclick = () => openNickPicker(openInvite);
 
@@ -658,7 +817,7 @@ function wireStatic() {
     $('#btn-quit').onclick = () => quitRace();
     $('#btn-practice-end').onclick = () => endPractice();
 
-    $('#btn-share').onclick = () => shareChallenge();
+    $('#btn-share').onclick = () => shareResult();
     $('#btn-again').onclick = () => again();
     $('#btn-menu').onclick = () => { dropInvite(); openMenu(); };
 

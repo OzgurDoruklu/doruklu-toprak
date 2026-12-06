@@ -98,7 +98,8 @@ export function encodeChallenge(c) {
     const x = v.value;
     const deltas = x.timestamps.map((t, i) => t - (i ? x.timestamps[i - 1] : 0));
     const compact = { v: CHALLENGE_VERSION, n: x.creatorName, vh: x.creatorVehicle, st: x.step,
-                      d: x.direction, sd: x.seed, sc: x.targetScore, ts: deltas };
+                      d: x.direction, sd: x.seed, sc: x.targetScore, ts: deltas,
+                      ...(x.hard ? { h: 1 } : {}) };
     return toBase64Url(JSON.stringify(compact));
 }
 
@@ -130,11 +131,15 @@ export function decodeChallenge(raw) {
     }
     return validateChallenge({
         creatorName: obj.n, creatorVehicle: obj.vh, step: obj.st, direction: obj.d,
-        seed: obj.sd, targetScore: obj.sc, timestamps,
+        seed: obj.sd, targetScore: obj.sc, timestamps, hard: obj.h === 1,
     });
 }
 
-function validateChallenge(c) {
+/**
+ * Meydan okuma nesnesini doğrular ve normalleştirir. Sunucudan gelen oda verisi de
+ * buradan geçer (room.js) — sunucuya güvensek bile ekrana basılan her alan aynı süzgeçten.
+ */
+export function validateChallenge(c) {
     if (!c || typeof c !== 'object') return { ok: false, reason: 'shape' };
     const creatorName = sanitizeName(c.creatorName);
     if (!creatorName) return { ok: false, reason: 'name' };
@@ -152,6 +157,8 @@ function validateChallenge(c) {
         value: {
             creatorName, creatorVehicle, step: c.step, direction: c.direction, seed: c.seed,
             targetScore: c.targetScore, timestamps,
+            // "60'a kadar" yalnız 3'erde var ve soruları değiştirir — seed kadar önemli.
+            hard: c.hard === true && c.step === 3,
             finishTimeSec: timestamps.length === TRACK_LENGTH ? Math.round(timestamps[TRACK_LENGTH - 1] / 1000) : null,
         },
     };
