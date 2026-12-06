@@ -20,7 +20,9 @@ export function createRace({ mode, seed, step, direction, hard = false, choices 
         question: questionAt(config.seed, 0, config),
         wrongTried: [],              // bu soruda denenmiş yanlış şıklar (pasifleşir)
         hintShown: false,
-        lockedUntil: 0,
+        // İlk soru da en az LOCK_MS görünür kalır — plausibleRun'daki "ilk damga ≥ LOCK_MS"
+        // kuralıyla aynı; reducer'ın ürettiği her kayıt doğrulamadan geçmeli.
+        lockedUntil: startMs + LOCK_MS,
         correct: 0,
         firstTry: 0,
         hinted: 0,
@@ -108,7 +110,8 @@ export function answer(prev, value, nowMs) {
         bestStreak: Math.max(state.bestStreak, streak),
         multSum: state.multSum + multiplier,
         bonusMs: state.bonusMs + (timeBonus ? TIME_BONUS_MS : 0),
-        timestamps: recordsTrack ? [...state.timestamps, nowMs - state.startMs] : state.timestamps,
+        // performance.now() kesirli ms verir; damgalar tam sayı (link ve SQL doğrulaması bunu ister)
+        timestamps: recordsTrack ? [...state.timestamps, Math.round(nowMs - state.startMs)] : state.timestamps,
         ascCorrect: state.ascCorrect + (q.dir === 'asc' ? 1 : 0),
         descCorrect: state.descCorrect + (q.dir === 'desc' ? 1 : 0),
         descStreak,

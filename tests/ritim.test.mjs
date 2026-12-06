@@ -369,6 +369,20 @@ test('Makullük: gerçek bir oyunun kaydı her zaman geçer', () => {
     }
 });
 
+test('Gerçek saat: kesirli performance.now() ile oynanan yarış link üretebilir', () => {
+    // Tarayıcıda bulundu: damgalar kesirliydi, encodeChallenge "ts_type" ile reddetti.
+    const t0 = 12345.678901;
+    let s = createRace({ mode: 'race', seed: 77, step: 5, direction: 'asc', startMs: t0 });
+    // ilk soru LOCK_MS dolmadan cevaplanamaz
+    assert.equal(answer(s, s.question.answer, t0 + LOCK_MS - 0.5).result, 'ignored');
+    let t = t0;
+    while (!s.finished) { t += 401.337; ({ state: s } = answer(s, s.question.answer, t)); }
+    assert.ok(s.timestamps.every(Number.isInteger));
+    assert.equal(plausibleRun(s.timestamps, s.score), null);
+    assert.doesNotThrow(() => encodeChallenge({ creatorName: 'Toprak', creatorVehicle: 'ufo', step: 5,
+        direction: 'asc', seed: 77, targetScore: s.score, timestamps: s.timestamps }));
+});
+
 test('Takma ad: yalnızca liste kimlikleri', () => {
     assert.deepEqual(nicknameFromId('0-3'), { id: '0-3', name: 'Hızlı Kartal', emoji: '🦅' });
     assert.equal(nicknameFromId('8-0'), null);

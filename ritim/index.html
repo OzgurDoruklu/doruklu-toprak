@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Ritim Yarışı — Toprak</title>
+    <meta name="description" content="Ritmik sayma yarışı: 2'şer, 3'er, 4'er, 5'er, 10'ar ileri-geri say, arabanı yarıştır!">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Outfit:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.doruklu.com/style.css">
+    <link rel="stylesheet" href="ritim.css?v=2026.08.22.5">
+</head>
+<body class="ritim">
+    <div id="alert-box" class="alert"></div>
+    <div id="loading-spinner" class="loading-overlay" style="display:none"><div class="spinner"></div></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <button id="mute-btn" class="mute-btn" type="button" aria-label="Sesi kapat">🔊</button>
+
+    <main class="wrap">
+
+        <!-- Açılış -->
+        <section id="scr-boot" class="scr">
+            <div class="center"><div class="big-emoji bob">🏎️</div><p class="muted">Pist hazırlanıyor…</p></div>
+        </section>
+
+        <!-- Oturumsuz giriş -->
+        <section id="scr-landing" class="scr" hidden>
+            <div class="center card hero">
+                <div class="big-emoji bob">🏎️💨</div>
+                <h1 class="title">Ritim Yarışı</h1>
+                <p class="lead">Sayıları ritimle say, arabanı yarıştır!</p>
+                <button id="btn-login" class="btn btn-primary btn-xl" type="button">🔑 Giriş yap</button>
+                <button id="btn-guest" class="btn btn-ghost btn-xl" type="button">🎮 Misafir oyna</button>
+            </div>
+        </section>
+
+        <!-- Takma ad seçimi (misafir) -->
+        <section id="scr-nick" class="scr" hidden>
+            <div class="card">
+                <h2 class="h2">Yarışçı adını seç</h2>
+                <div id="nick-preview" class="nick-preview"></div>
+                <div class="label">Nasıl bir yarışçısın?</div>
+                <div id="nick-adj" class="chips"></div>
+                <div class="label">Hangi hayvan?</div>
+                <div id="nick-animal" class="chips"></div>
+                <button id="btn-nick-ok" class="btn btn-primary btn-xl" type="button">Tamam 👍</button>
+            </div>
+        </section>
+
+        <!-- Davet -->
+        <section id="scr-invite" class="scr" hidden>
+            <div class="center card hero">
+                <div id="inv-car" class="big-emoji bob"></div>
+                <h1 id="inv-title" class="title title-sm"></h1>
+                <p id="inv-detail" class="pill-line"></p>
+                <p id="inv-time" class="lead"></p>
+                <p class="muted">Sen: <strong id="inv-me"></strong> <button id="btn-inv-nick" class="link-btn" type="button">değiştir</button></p>
+                <button id="btn-inv-start" class="btn btn-primary btn-xl" type="button">🚦 Yarışa başla</button>
+                <button id="btn-inv-menu" class="link-btn" type="button">Menüye geç</button>
+            </div>
+        </section>
+
+        <!-- Menü -->
+        <section id="scr-menu" class="scr" hidden>
+            <div class="topbar">
+                <div class="me"><span id="menu-car" class="car-emoji"></span><span id="menu-name"></span></div>
+                <div class="stars-pill">⭐ <span id="menu-stars">0</span></div>
+                <button id="btn-garage" class="btn btn-small" type="button">🚗 Garaj</button>
+            </div>
+
+            <div class="label">Oyun</div>
+            <div class="modes" id="modes">
+                <button class="mode" data-mode="timed" type="button"><span class="mode-ico">⏱️</span><span class="mode-name">Zamana Karşı</span><span class="mode-sub">60 saniye</span></button>
+                <button class="mode" data-mode="race" type="button"><span class="mode-ico">🏁</span><span class="mode-name">Yarış</span><span class="mode-sub">Hayaletini geç</span></button>
+                <button class="mode" data-mode="practice" type="button"><span class="mode-ico">🌱</span><span class="mode-name">Alıştırma</span><span class="mode-sub">Süre yok</span></button>
+            </div>
+
+            <div class="label">Kaçar kaçar sayalım?</div>
+            <div class="chips chips-big" id="steps"></div>
+
+            <div class="label">Hangi yöne?</div>
+            <div class="chips chips-big" id="dirs">
+                <button class="chip" data-dir="asc" type="button">⬆️ İleri</button>
+                <button class="chip" data-dir="desc" type="button">⬇️ Geri</button>
+                <button class="chip" data-dir="mixed" type="button">🔀 Karışık</button>
+            </div>
+            <label id="hard-row" class="toggle" hidden><input id="hard" type="checkbox"> 🔥 60'a kadar say</label>
+
+            <p id="mode-info" class="info"></p>
+            <button id="btn-start" class="btn btn-primary btn-xl" type="button">🚦 Başla!</button>
+
+            <div class="card quests">
+                <h2 class="h2">📅 Bugünün görevleri</h2>
+                <ul id="quest-list" class="quest-list"></ul>
+            </div>
+        </section>
+
+        <!-- Garaj -->
+        <section id="scr-garage" class="scr" hidden>
+            <div class="topbar">
+                <button id="btn-garage-back" class="btn btn-small" type="button">← Geri</button>
+                <h2 class="h2 grow">🚗 Garaj</h2>
+                <div class="stars-pill">⭐ <span id="garage-stars">0</span></div>
+            </div>
+            <div id="garage-grid" class="garage"></div>
+        </section>
+
+        <!-- Oyun -->
+        <section id="scr-game" class="scr" hidden>
+            <div class="hud">
+                <button id="btn-quit" class="btn btn-small" type="button" aria-label="Çık">✕</button>
+                <div class="hud-item"><span id="hud-timer-ico">⏱️</span> <span id="hud-timer">60</span></div>
+                <div class="hud-item">⭐ <span id="hud-score">0</span></div>
+                <div id="hud-combo" class="hud-item combo">x1</div>
+            </div>
+
+            <div class="track" id="track">
+                <div class="lane" id="lane-ghost" hidden><span class="car ghost" id="car-ghost"></span><span class="lane-name" id="ghost-name"></span></div>
+                <div class="lane"><span class="car" id="car-me"></span></div>
+                <div class="finish" aria-hidden="true">🏁</div>
+            </div>
+
+            <div class="qcard">
+                <div id="q-dir" class="q-dir"></div>
+                <div id="q-terms" class="terms" aria-live="polite"></div>
+            </div>
+            <div id="options" class="options"></div>
+            <p id="hint" class="hint" hidden></p>
+            <button id="btn-practice-end" class="btn btn-ghost" type="button" hidden>🏁 Bitir</button>
+
+            <div id="countdown" class="countdown" hidden></div>
+            <div id="fx" class="fx" aria-hidden="true"></div>
+        </section>
+
+        <!-- Sonuç -->
+        <section id="scr-result" class="scr" hidden>
+            <div class="center card hero">
+                <div id="res-emoji" class="big-emoji"></div>
+                <h1 id="res-title" class="title title-sm"></h1>
+                <div class="stats">
+                    <div class="stat"><div class="stat-v" id="res-score"></div><div class="stat-k">Puan</div></div>
+                    <div class="stat"><div class="stat-v" id="res-correct"></div><div class="stat-k">Doğru</div></div>
+                    <div class="stat"><div class="stat-v" id="res-streak"></div><div class="stat-k">En uzun seri</div></div>
+                    <div class="stat"><div class="stat-v" id="res-time"></div><div class="stat-k">Süre</div></div>
+                </div>
+                <p id="res-ghost" class="res-line" hidden></p>
+                <p id="res-best" class="res-line" hidden>🏆 Yeni rekor!</p>
+                <div class="earned">+<span id="res-stars">0</span> ⭐</div>
+                <p id="res-breakdown" class="muted small"></p>
+                <ul id="res-quests" class="res-quests"></ul>
+                <button id="btn-share" class="btn btn-accent btn-xl" type="button" hidden>📨 Arkadaşına meydan oku</button>
+                <div id="share-box" class="share-box" hidden>
+                    <p class="small">Bu linki kopyalayıp arkadaşına gönder:</p>
+                    <input id="share-url" type="text" readonly>
+                </div>
+                <button id="btn-again" class="btn btn-primary btn-xl" type="button">🔁 Tekrar</button>
+                <button id="btn-menu" class="btn btn-ghost" type="button">🏠 Menü</button>
+            </div>
+        </section>
+    </main>
+
+    <script type="module" src="../js/ritim/app.js?v=2026.08.22.5"></script>
+</body>
+</html>
